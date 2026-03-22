@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>天地图</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        #map {
+            width: 100%;
+            height: 100vh;
+        }
+        
+        /* 定位按钮 */
+        .location-btn {
+            position: fixed;
+            bottom: 30px;
+            right: 20px;
+            width: 50px;
+            height: 50px;
+            background: white;
+            border-radius: 50%;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 1000;
+            font-size: 24px;
+        }
+        
+        .location-btn:active {
+            transform: scale(0.95);
+        }
+        
+        /* 确认按钮 */
+        .confirm-btn {
+            position: fixed;
+            bottom: 30px;
+            left: 20px;
+            right: 20px;
+            background: linear-gradient(135deg, #0088ff, #0066cc);
+            color: white;
+            text-align: center;
+            padding: 12px;
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 1000;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+        
+        .confirm-btn:active {
+            transform: scale(0.98);
+        }
+        
+        /* 地址显示 */
+        .address-info {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 12px;
+            font-size: 14px;
+            z-index: 1000;
+            backdrop-filter: blur(10px);
+        }
+        
+        .loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            z-index: 1001;
+        }
+    </style>
+    <script src="https://api.tianditu.gov.cn/api?v=4.0&tk=96b27f0bdab2fdd9c247528db83a605e"></script>
+</head>
+<body>
+    <div id="map"></div>
+    <div class="address-info" id="addressInfo">正在获取位置...</div>
+    <div class="location-btn" id="locationBtn">📍</div>
+    <div class="confirm-btn" id="confirmBtn">确认选择此位置</div>
+    <div class="loading" id="loading" style="display: none;">加载中...</div>
+
+    <script>
+        let map;
+        let currentMarker = null;
+        let currentAddress = '';
+        let currentLat = 0;
+        let currentLng = 0;
+        
+        // 获取URL参数
+        function getUrlParams() {
+            const params = {};
+            const search = window.location.search.substring(1);
+            if (search) {
+                const pairs = search.split('&');
+                pairs.forEach(pair => {
+                    const [key, value] = pair.split('=');
+                    params[key] = decodeURIComponent(value);
+                });
+            }
+            return params;
+        }
+        
+        // 初始化地图
+        function initMap(lat, lng) {
+            map = new T.Map('map');
+            const center = new T.LngLat(lng, lat);
+            map.centerAndZoom(center, 15);
+            
+            // 添加标记
+            addMarker(lat, lng);
+            
+            // 获取地址
+            getAddress(lat, lng);
+            
+            // 点击地图获取位置
+            map.addEventListener('click', function(e) {
+                const lnglat = e.lnglat;
+                const lng = lnglat.getLng();
+                const lat = lnglat.getLat();
+                addMarker(lat, lng);
+                getAddress(lat, lng);
+            });
+        }
+        
+        // 添加标记
+        function addMarker(lat, lng) {
+            if (currentMarker) {
+                map.removeOverLay(currentMarker);
+            }
+            const point = new T.LngLat(lng, lat);
+            currentMarker = new T.Marker(point);
+            map.addOverLay(currentMarker);
+            currentLat = lat;
+            currentLng = lng;
+        }
+        
+        // 获取地址（逆地理编码）
+        function getAddress(lat, lng) {
+            showLoading(true);
+            
+            fetch(`https://api.tianditu.gov.cn/geocoder?postStr={"lon":${lng},"lat":${lat},"ver":1}&type=geocode&tk=96b27f0bdab2fdd9c247528db83a605e`)
+                .then(res => res.json())
+                .then(data => {
+                    showLoading(false);
+                    if (data.status === '0') {
+                        currentAddress = data.result.formatted_address || `${lat},${lng}`;
+                        document.getElementById('addressInfo').innerHTML = `📍 ${currentAddress}`;
+                    } else {
+                        currentAddress = `${lat},${lng}`;
+                        document.getElementById('addressInfo').innerHTML = `📍 ${currentAddress}`;
+                    }
+                })
+                .catch(err => {
+                    showLoading(false);
+                    console.error('获取地址失败:', err);
+                    currentAddress = `${lat},${lng}`;
+                    document.getElementById('addressInfo').innerHTML = `📍 ${currentAddress}`;
+                });
+        }
+        
+        // 获取当前位置（浏览器定位）
+        function getCurrentLocation() {
+            if (!navigator.geolocation) {
+                alert('您的浏览器不支持地理定位');
+                return;
+            }
+            
+            showLoading(true);
+            document.getElementById('addressInfo').innerHTML = '正在获取当前位置...';
+            
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    
+                    // 移动地图中心到当前位置
+                    const center = new T.LngLat(lng, lat);
+                    map.panTo(center);
+                    
+                    // 添加标记
+                    addMarker(lat, lng);
+                    
+                    // 获取地址
+                    getAddress(lat, lng);
+                    
+                    showLoading(false);
+                },
+                (error) => {
+                    showLoading(false);
+                    console.error('定位失败:', error);
+                    let errorMsg = '定位失败';
+                    switch(error.code) {
+                        case error.PERMISSION_DENIED:
+                            errorMsg = '用户拒绝定位请求';
+                            break;
+                        case error.POSITION_UNAVAILABLE:
+                            errorMsg = '位置信息不可用';
+                            break;
+                        case error.TIMEOUT:
+                            errorMsg = '定位超时';
+                            break;
+                    }
+                    document.getElementById('addressInfo').innerHTML = `⚠️ ${errorMsg}`;
+                    alert(errorMsg + '，请检查定位权限');
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        }
+        
+        // 确认选择位置
+        function confirmLocation() {
+            if (currentLat && currentLng && currentAddress) {
+                // 发送消息到小程序
+                const message = {
+                    address: currentAddress,
+                    lat: currentLat,
+                    lng: currentLng
+                };
+                
+                // 小程序 WebView 通信
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.postMessage) {
+                    // iOS
+                    window.webkit.messageHandlers.postMessage.postMessage(message);
+                } else if (window.WeixinJSBridge) {
+                    // Android
+                    window.WeixinJSBridge.invoke('postMessage', { data: message });
+                } else {
+                    // 直接调用
+                    window.parent.postMessage(message, '*');
+                }
+                
+                // 显示提示
+                document.getElementById('addressInfo').innerHTML = `✅ 已选择: ${currentAddress}`;
+                setTimeout(() => {
+                    // 小程序会自动返回上一页
+                }, 500);
+            } else {
+                alert('请先选择一个位置');
+            }
+        }
+        
+        // 显示/隐藏加载
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+        }
+        
+        // 页面初始化
+        window.onload = function() {
+            const params = getUrlParams();
+            let initLat = parseFloat(params.lat) || 39.908823;
+            let initLng = parseFloat(params.lng) || 116.397470;
+            
+            // 先尝试获取当前位置
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        initLat = position.coords.latitude;
+                        initLng = position.coords.longitude;
+                        initMap(initLat, initLng);
+                    },
+                    (error) => {
+                        console.log('定位失败，使用默认位置');
+                        initMap(initLat, initLng);
+                    },
+                    { timeout: 5000 }
+                );
+            } else {
+                initMap(initLat, initLng);
+            }
+            
+            // 绑定按钮事件
+            document.getElementById('locationBtn').addEventListener('click', getCurrentLocation);
+            document.getElementById('confirmBtn').addEventListener('click', confirmLocation);
+        };
+        
+        // 接收小程序消息（可选）
+        window.addEventListener('message', function(event) {
+            console.log('收到小程序消息:', event.data);
+        });
+    </script>
+</body>
+</html>
